@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 
 namespace DexManager.Services
 {
@@ -12,6 +13,22 @@ namespace DexManager.Services
             lock (_syncRoot)
             {
                 action();
+            }
+        }
+
+        // Returns false at once when another launch or stop is in progress.
+        public bool TryRunExclusive(Action action)
+        {
+            if (action == null) throw new ArgumentNullException("action");
+            if (!Monitor.TryEnter(_syncRoot)) return false;
+            try
+            {
+                action();
+                return true;
+            }
+            finally
+            {
+                Monitor.Exit(_syncRoot);
             }
         }
 

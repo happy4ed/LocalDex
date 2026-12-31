@@ -63,6 +63,7 @@ namespace DexManager.Services
         private int _probing;
         private bool _attached = true;
         private Process _process;
+        private ScrcpyChildRegistry _processChildren;
         private IntPtr _sessionWindow;
         private IntPtr _foregroundBeforeStart;
         private long _enteredAtMs;
@@ -340,7 +341,13 @@ namespace DexManager.Services
                 };
                 process.Exited += Process_Exited;
                 _foregroundBeforeStart = Native.GetForegroundWindow();
-                process.Start();
+                ProcessLaunchGate.Start(process);
+                _processChildren = new ScrcpyChildRegistry(
+                    scrcpy,
+                    adb,
+                    null,
+                    _logService);
+                _processChildren.Track(process);
                 if (_job != IntPtr.Zero)
                     Native.AssignProcessToJobObject(_job, process.Handle);
                 _process = process;
@@ -366,20 +373,34 @@ namespace DexManager.Services
             _sessionWindow = IntPtr.Zero;
             if (process == null) return;
             process.Exited -= Process_Exited;
+            var children = _processChildren;
+            _processChildren = null;
             try
             {
                 // Process.Kill targets this exact process by its handle/PID.
                 if (!process.HasExited) process.Kill();
-                process.WaitForExit(2000);
             }
             catch (Exception ex)
             {
                 _logService.Warning(ex.Message);
             }
-            finally
+            // This runs on the UI thread; waiting is left to the background.
+            Task.Run(delegate
             {
-                process.Dispose();
-            }
+                try
+                {
+                    process.WaitForExit(2000);
+                    if (children != null) children.CleanUp(process);
+                }
+                catch (Exception ex)
+                {
+                    _logService.Warning(ex.Message);
+                }
+                finally
+                {
+                    process.Dispose();
+                }
+            });
         }
 
         bool IInputHandoffHost.EnterPhone()
@@ -941,7 +962,7 @@ namespace DexManager.Services
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
             };
-            using (var process = Process.Start(startInfo))
+            using (var process = ProcessLaunchGate.Start(startInfo))
             {
                 var output = process.StandardOutput.ReadToEnd();
                 if (!process.WaitForExit(4000))
@@ -1013,7 +1034,7 @@ namespace DexManager.Services
                     RedirectStandardOutput = true,
                     RedirectStandardError = true
                 };
-                using (var process = Process.Start(startInfo))
+                using (var process = ProcessLaunchGate.Start(startInfo))
                 {
                     var output = process.StandardOutput.ReadToEnd();
                     if (!process.WaitForExit(5000))

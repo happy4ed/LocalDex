@@ -147,7 +147,6 @@ namespace DexManager.Services
     public sealed class ScrcpyService : IDisposable
     {
         private const int WindowMonitorIntervalMs = 100;
-        private const int GracefulStopWaitMs = 500;
         private const int ForcedStopWaitMs = 1000;
         private static readonly HashSet<string> ReservedAdditionalOptions =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -179,6 +178,7 @@ namespace DexManager.Services
         private readonly FileTransferCoordinator _fileTransferCoordinator;
         private readonly LogService _logService;
         private readonly ScrcpyRuntimeInfo _runtimeInfo;
+        private readonly ScrcpyChildRegistry _children;
         private readonly IPlatformService _platformService;
         private Process _process;
         private bool _stayAwakeRequested;
@@ -220,6 +220,11 @@ namespace DexManager.Services
                 throw new ArgumentNullException("fileTransferCoordinator");
             _logService = logService;
             _platformService = platformService;
+            _children = new ScrcpyChildRegistry(
+                _scrcpyPath,
+                _adbService.AdbPath,
+                _fileTransferCoordinator.ProxyPath,
+                _logService);
             _runtimeInfo = ScrcpyRuntimeInfo.Detect(
                 _scrcpyPath,
                 _processTimeoutMs,
@@ -655,7 +660,8 @@ namespace DexManager.Services
                             arguments));
                     }
 
-                    process.Start();
+                    ProcessLaunchGate.Start(process);
+                    _children.Track(process);
                     _fileTransferCoordinator.BindProcess(
                         transferSessionId,
                         process.Id);
@@ -749,18 +755,20 @@ namespace DexManager.Services
             {
                 Process process;
                 string serial;
+                bool hadWindow;
                 lock (_syncRoot)
                 {
                     process = _process;
                     if (process == null || _stopping) return;
                     _stopping = true;
+                    hadWindow = _mainWindowHandle != IntPtr.Zero;
                     _mainWindowHandle = IntPtr.Zero;
                     serial = _targetSerial;
                 }
 
                 try
                 {
-                    EnsureProcessStopped(process);
+                    EnsureProcessStopped(process, hadWindow);
                     CompleteExplicitStop(process);
                     stopped = true;
                     _logService.Info(DeviceLogFormatter.ForSerial(
@@ -822,7 +830,8 @@ namespace DexManager.Services
             {
                 try
                 {
-                    process.Start();
+                    ProcessLaunchGate.Start(process);
+                    _children.Track(process);
                     var waitMilliseconds = Math.Max(delayMs, 500);
                     var stopwatch = Stopwatch.StartNew();
                     while (stopwatch.ElapsedMilliseconds < waitMilliseconds)
@@ -848,32 +857,28 @@ namespace DexManager.Services
                         ex);
                     return false;
                 }
+                finally
+                {
+                    _children.CleanUp(process);
+                }
             }
         }
 
         private void StopWakeUpProcess(Process process)
         {
+            _children.Capture(process);
             for (var attempt = 0; attempt < 3; attempt++)
             {
-                if (!IsProcessRunning(process))
-                {
-                    process.WaitForExit();
-                    return;
-                }
+                if (!IsProcessRunning(process)) return;
                 try
                 {
                     process.Kill();
                 }
                 catch (InvalidOperationException)
                 {
-                    process.WaitForExit();
                     return;
                 }
-                if (process.WaitForExit(2000))
-                {
-                    process.WaitForExit();
-                    return;
-                }
+                if (process.WaitForExit(2000)) return;
             }
             throw new TimeoutException(LocalizationService.Get(
                 "Error.Scrcpy.StopTimeout"));
@@ -996,6 +1001,7 @@ namespace DexManager.Services
                         LocalizationService.Format(
                             "Log.Scrcpy.WindowReady",
                             process.Id)));
+                    _children.Capture(process);
                     QueueWindowMonitor(process, handle);
                     return;
                 }
@@ -1010,11 +1016,13 @@ namespace DexManager.Services
         private void AbortStart(Process process)
         {
             var ownedProcess = false;
+            var hadWindow = false;
             lock (_syncRoot)
             {
                 if (ReferenceEquals(_process, process))
                 {
                     _stopping = true;
+                    hadWindow = _mainWindowHandle != IntPtr.Zero;
                     ownedProcess = true;
                 }
             }
@@ -1022,7 +1030,7 @@ namespace DexManager.Services
 
             try
             {
-                EnsureProcessStopped(process);
+                EnsureProcessStopped(process, hadWindow);
                 CompleteExplicitStop(process);
             }
             catch
@@ -1069,12 +1077,17 @@ namespace DexManager.Services
             QueueDrainAndDispose(stale);
         }
 
-        private void EnsureProcessStopped(Process process)
+        private void EnsureProcessStopped(
+            Process process,
+            bool hadWindow)
         {
             if (!IsProcessRunning(process)) return;
+            _children.Capture(process);
             var closeRequested = process.CloseMainWindow();
-            if (closeRequested &&
-                process.WaitForExit(GracefulStopWaitMs))
+            if (ScrcpyStopPolicy.ShouldWaitForNaturalExit(
+                    closeRequested,
+                    hadWindow) &&
+                process.WaitForExit(ScrcpyStopPolicy.GracefulStopWaitMs))
             {
                 return;
             }
@@ -1218,10 +1231,8 @@ namespace DexManager.Services
             if (process == null) return;
             try
             {
-                if (!IsProcessRunning(process)) process.WaitForExit();
-            }
-            catch (InvalidOperationException)
-            {
+                // Also waits a limited time for the last output lines.
+                _children.CleanUp(process);
             }
             finally
             {

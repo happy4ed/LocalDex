@@ -21,6 +21,9 @@
 
   <ItemGroup>
     <Compile Include="../Shared/DexFreeformJournal.cs" Link="Shared/DexFreeformJournal.cs" />
+    <Compile Include="../Shared/ProcessLaunchGate.cs" Link="Shared/ProcessLaunchGate.cs" />
+    <Compile Include="../Shared/AdbRetryPolicies.cs" Link="Shared/AdbRetryPolicies.cs" />
+    <Compile Include="../Shared/ScrcpyChildProcesses.cs" Link="Shared/ScrcpyChildProcesses.cs" />
     <Compile Include="../Shared/InputHandoff.cs" Link="Shared/InputHandoff.cs" />
   </ItemGroup>
 </Project>

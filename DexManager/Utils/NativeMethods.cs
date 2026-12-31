@@ -48,7 +48,9 @@ namespace DexManager.Utils
         internal const uint KeyeventfScanCodeInput = 0x0008;
         internal const uint KeyeventfKeyUpInput = 0x0002;
         internal const int DwmwaExtendedFrameBounds = 9;
+        internal const uint SemFailCriticalErrors = 0x0001;
         internal const uint SemNoGpFaultErrorBox = 0x0002;
+        internal const uint FirstShutdownLevel = 0x3FF;
 
         internal delegate IntPtr LowLevelKeyboardProc(
             int code,
@@ -66,7 +68,23 @@ namespace DexManager.Utils
             // The process error mode is inherited by ADB and other child
             // processes. This prevents Windows 7 from showing repeated native
             // crash dialogs if it tears a helper down during logoff/shutdown.
-            SetErrorMode(GetErrorMode() | SemNoGpFaultErrorBox);
+            // SEM_FAILCRITICALERRORS covers a helper that cannot initialize
+            // (0xc0000142) because the session is already ending.
+            SetErrorMode(GetErrorMode() | SemFailCriticalErrors |
+                SemNoGpFaultErrorBox);
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetProcessShutdownParameters(
+            uint level,
+            uint flags);
+
+        internal static void RequestEarlyShutdownNotification()
+        {
+            // Windows notifies higher levels first; the default is 0x280.
+            // A failure only means the default order.
+            SetProcessShutdownParameters(FirstShutdownLevel, 0);
         }
 
         [DllImport("user32.dll", SetLastError = true)]

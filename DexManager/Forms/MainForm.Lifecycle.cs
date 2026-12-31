@@ -16,23 +16,63 @@ namespace DexManager.Forms
 
         protected override void WndProc(ref Message message)
         {
-            // This arrives before the ordinary Windows-shutdown FormClosing
-            // path. Flush the pre-opened Companion command while the desktop
-            // session and socket are still available.
+            // Windows first asks, then confirms or cancels. The question only
+            // closes the launch gate, which can be opened again. The runtimes
+            // are shut down once the shutdown is confirmed.
             if (message.Msg == WmQueryEndSession)
-                BeginSystemShutdown();
+            {
+                _sessionEndQueryPending = true;
+                ProcessLaunchGate.Close();
+                _logService.Info(LocalizationService.Get(
+                    "Log.Main.SystemShutdownDetected"));
+            }
+            else if (message.Msg == WmEndSession &&
+                message.WParam != IntPtr.Zero)
+            {
+                ConfirmSystemShutdown();
+            }
             base.WndProc(ref message);
 
-            // If another application cancels Windows shutdown after the
-            // query, this process has already frozen every producer that
-            // could start ADB. Exit LocalDex instead of leaving a partially
-            // shut-down instance in the notification area.
             if (message.Msg == WmEndSession &&
                 message.WParam == IntPtr.Zero &&
-                _systemShutdownInProgress &&
-                !IsDisposed)
+                _sessionEndQueryPending &&
+                !_systemShutdownInProgress)
             {
-                BeginInvoke((Action)Close);
+                _sessionEndQueryPending = false;
+                ProcessLaunchGate.Open();
+                _logService.Info("Windows shutdown was cancelled; " +
+                    "helper processes may start again.");
+            }
+        }
+
+        internal Func<int> WindowsShutdownCleanup { get; set; }
+
+        private void ConfirmSystemShutdown()
+        {
+            if (_systemShutdownInProgress) return;
+            ProcessLaunchGate.Close();
+            try
+            {
+                // The Companion message needs the ADB server, so it goes
+                // before the helpers are ended.
+                BeginSystemShutdown();
+            }
+            catch (Exception ex)
+            {
+                _logService.Warning(ex.Message);
+            }
+            var cleanup = WindowsShutdownCleanup;
+            if (cleanup == null) return;
+            try
+            {
+                var task = Task.Run(cleanup);
+                if (task.Wait(1500))
+                    _logService.Info("Ended " + task.Result +
+                        " helper process(es) for Windows shutdown.");
+            }
+            catch (Exception ex)
+            {
+                _logService.Warning(ex.GetBaseException().Message);
             }
         }
 
@@ -195,10 +235,9 @@ namespace DexManager.Forms
 
         private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
         {
-            if (e.CloseReason == CloseReason.WindowsShutDown ||
-                _systemShutdownInProgress)
+            // Agree to the shutdown without closing: it may be cancelled.
+            if (_sessionEndQueryPending || _systemShutdownInProgress)
             {
-                BeginSystemShutdown();
                 e.Cancel = false;
                 return;
             }
@@ -257,9 +296,6 @@ namespace DexManager.Forms
             _systemShutdownInProgress = true;
             _exitInProgress = true;
             _allowExit = true;
-            _logService.Info(LocalizationService.Get(
-                "Log.Main.SystemShutdownDetected"));
-
             var cleanupTargets = CaptureWindowsShutdownCleanupTargets();
             BeginPhoneScreenWakeSuppression();
             _phoneScreenWakeTimer.Stop();

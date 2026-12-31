@@ -131,6 +131,17 @@ namespace DexManager.Services
             return Run("kill-server");
         }
 
+        // Restarts a server that no longer answers. Only processes of the
+        // selected ADB path are ended when it ignores kill-server.
+        public bool RecoverServer()
+        {
+            if (IsProcessShutdownRequested) return false;
+            var stopped = KillServer();
+            if (IsProcessShutdownRequested) return false;
+            if (!stopped.IsSuccess) TerminateSelectedAdbProcesses();
+            return StartServer().IsSuccess;
+        }
+
         public ProcessResult GetState(string serial)
         {
             return RunForSerial(serial, "get-state", true);

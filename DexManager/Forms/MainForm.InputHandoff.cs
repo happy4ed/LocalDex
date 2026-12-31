@@ -9,6 +9,17 @@ namespace DexManager.Forms
     {
         private InputHandoffService _inputHandoff;
 
+        // Read from the device monitor thread.
+        internal bool IsHandoffOnPhone
+        {
+            get
+            {
+                var handoff = _inputHandoff;
+                return handoff != null &&
+                    handoff.State == InputHandoffState.OnPhone;
+            }
+        }
+
         private void InitializeInputHandoff()
         {
             try

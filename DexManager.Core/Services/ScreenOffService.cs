@@ -17,6 +17,7 @@ namespace DexManager.Services
         private readonly ScrcpyLaunchCoordinator _launchCoordinator;
         private readonly LogService _logService;
         private readonly ScrcpyRuntimeInfo _runtimeInfo;
+        private readonly ScrcpyChildRegistry _children;
         private readonly object _stateLock = new object();
         private readonly ManualResetEvent _shutdownSignal =
             new ManualResetEvent(false);
@@ -53,6 +54,11 @@ namespace DexManager.Services
                 throw new ArgumentNullException("runtimeInfo");
             _logService = logService ??
                 throw new ArgumentNullException("logService");
+            _children = new ScrcpyChildRegistry(
+                _scrcpyPath,
+                _adbService.AdbPath,
+                null,
+                _logService);
         }
 
         public bool Reapply(string serial, Func<bool> shouldRun)
@@ -188,8 +194,9 @@ namespace DexManager.Services
                         serial,
                         LocalizationService.Get(
                             "Log.ScreenOff.Starting")));
-                    process.Start();
+                    ProcessLaunchGate.Start(process);
                     started = true;
+                    _children.Track(process);
                     process.BeginOutputReadLine();
                     process.BeginErrorReadLine();
 
@@ -216,7 +223,11 @@ namespace DexManager.Services
                 }
                 finally
                 {
-                    if (started) StopAndDrain(process);
+                    if (started)
+                    {
+                        try { StopProcess(process); }
+                        finally { _children.CleanUp(process); }
+                    }
                     process.OutputDataReceived -= outputHandler;
                     process.ErrorDataReceived -= errorHandler;
                 }
@@ -255,23 +266,19 @@ namespace DexManager.Services
             }
         }
 
-        private void StopAndDrain(Process process)
+        private void StopProcess(Process process)
         {
+            _children.Capture(process);
             Exception lastError = null;
             for (var attempt = 0; attempt < 3; attempt++)
             {
                 try
                 {
                     if (!process.HasExited) process.Kill();
-                    if (process.WaitForExit(2000))
-                    {
-                        process.WaitForExit();
-                        return;
-                    }
+                    if (process.WaitForExit(2000)) return;
                 }
                 catch (InvalidOperationException)
                 {
-                    process.WaitForExit();
                     return;
                 }
                 catch (Exception ex)

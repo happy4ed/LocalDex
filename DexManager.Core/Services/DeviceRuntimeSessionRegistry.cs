@@ -26,6 +26,29 @@ namespace DexManager.Services
             }
         }
 
+        // True while restarting the ADB server would cut something off.
+        public bool HasActiveSession
+        {
+            get
+            {
+                foreach (var session in Current.Sessions)
+                {
+                    if (session.Dex != null && session.Dex.IsRunning)
+                        return true;
+                    foreach (var window in session.SingleWindows)
+                        if (window.IsRunning) return true;
+                    var transfers = session.Transfers;
+                    if (transfers != null &&
+                        (transfers.QueuedPcToPhoneItems > 0 ||
+                            transfers.ActivePhoneToPcTransfers > 0))
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
+
         public void Reconcile(DeviceRegistrySnapshot devices)
         {
             var now = DateTime.UtcNow;

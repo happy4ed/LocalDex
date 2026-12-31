@@ -11,6 +11,10 @@ namespace DexManager.Services
         private readonly WirelessAdbService _wirelessAdbService;
         private readonly PhysicalDeviceRegistry _physicalDeviceRegistry;
         private readonly LogService _logService;
+        private readonly ScrcpyLaunchCoordinator _launchCoordinator;
+        private readonly Func<bool> _hasActiveSession;
+        private readonly AdbRecoveryPolicy _recoveryPolicy =
+            new AdbRecoveryPolicy();
         private readonly int _intervalMs;
         private readonly int _disconnectConfirmationMs;
         private readonly object _stateLock = new object();
@@ -31,6 +35,7 @@ namespace DexManager.Services
         private int _polling;
         private int _stopping = 1;
         private int _disposed;
+        private bool _recoveryDeferredLogged;
         private DateTime _missingSinceUtc = DateTime.MinValue;
         private DeviceState _currentState = DeviceState.Disconnected();
         private string _pinnedDeviceIdentity = string.Empty;
@@ -42,8 +47,13 @@ namespace DexManager.Services
             PhysicalDeviceRegistry physicalDeviceRegistry,
             LogService logService,
             int intervalMs,
-            int disconnectConfirmationMs)
+            int disconnectConfirmationMs,
+            ScrcpyLaunchCoordinator launchCoordinator = null,
+            Func<bool> hasActiveSession = null)
         {
+            _launchCoordinator = launchCoordinator ??
+                new ScrcpyLaunchCoordinator();
+            _hasActiveSession = hasActiveSession ?? (() => false);
             _adbService = adbService;
             _wirelessAdbService = wirelessAdbService;
             _physicalDeviceRegistry = physicalDeviceRegistry ??
@@ -142,18 +152,25 @@ namespace DexManager.Services
 
         private void Poll(object state)
         {
-            if (IsStopping ||
+            if (IsStopping || _adbService.IsProcessShutdownRequested ||
                 Interlocked.Exchange(ref _polling, 1) == 1) return;
 
             var snapshotCompleted = false;
             try
             {
                 IList<AdbDeviceInfo> devices;
-                if (!_adbService.TryGetDevices(false, out devices) ||
-                    IsStopping)
+                var querySucceeded =
+                    _adbService.TryGetDevices(false, out devices);
+                // A refused launch says nothing about the ADB server.
+                if (IsStopping || _adbService.IsProcessShutdownRequested)
+                    return;
+                if (!querySucceeded)
                 {
+                    HandleQueryFailure();
                     return;
                 }
+                _recoveryPolicy.RecordSuccess(DateTime.UtcNow);
+                _recoveryDeferredLogged = false;
 
                 RefreshVisibleDevices(devices);
                 ReconcilePhysicalDevices(devices);
@@ -238,6 +255,47 @@ namespace DexManager.Services
                 Interlocked.Exchange(ref _polling, 0);
                 if (snapshotCompleted)
                     _firstPollCompleted.Set();
+            }
+        }
+
+        private void HandleQueryFailure()
+        {
+            var active = _hasActiveSession();
+            var decision = _recoveryPolicy.RecordFailure(
+                DateTime.UtcNow,
+                active);
+            if (decision == AdbRecoveryDecision.None) return;
+
+            var recovered = false;
+            if (decision == AdbRecoveryDecision.Recover)
+            {
+                // A launch or stop in progress also counts as active use.
+                _launchCoordinator.TryRunExclusive(delegate
+                {
+                    if (IsStopping || _hasActiveSession()) return;
+                    recovered = true;
+                    _logService.Warning(LocalizationService.Format(
+                        "Log.DeviceMonitor.AdbRecovering",
+                        AdbRecoveryPolicy.FailureThreshold));
+                    try
+                    {
+                        _adbService.RecoverServer();
+                    }
+                    finally
+                    {
+                        _recoveryPolicy.RecordRecovery(DateTime.UtcNow);
+                    }
+                });
+            }
+            if (recovered)
+            {
+                _recoveryDeferredLogged = false;
+            }
+            else if (!_recoveryDeferredLogged && !IsStopping)
+            {
+                _recoveryDeferredLogged = true;
+                _logService.Warning(LocalizationService.Get(
+                    "Log.DeviceMonitor.AdbRecoveryDeferred"));
             }
         }
 

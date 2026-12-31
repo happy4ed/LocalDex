@@ -230,6 +230,11 @@ namespace DexManager.Services
             return id;
         }
 
+        internal string ProxyPath
+        {
+            get { return _proxyPath; }
+        }
+
         public void ConfigureScrcpyProcess(
             ProcessStartInfo startInfo,
             string sessionId)

@@ -47,7 +47,7 @@ namespace DexManager.Services
             {
                 var output = new BoundedTextBuffer();
                 var error = new BoundedTextBuffer();
-                process.Start();
+                ProcessLaunchGate.Start(process);
                 SetActiveProcess(item, process);
                 var stdoutThread = StartReaderThread(
                     process.StandardOutput,
@@ -173,7 +173,7 @@ namespace DexManager.Services
                 }
             })
             {
-                process.Start();
+                ProcessLaunchGate.Start(process);
                 SetActiveProcess(item, process);
                 var output = process.StandardOutput.ReadToEndAsync();
                 var error = process.StandardError.ReadToEndAsync();
@@ -282,7 +282,7 @@ namespace DexManager.Services
                 }
             })
             {
-                process.Start();
+                ProcessLaunchGate.Start(process);
                 var output = process.StandardOutput.ReadToEndAsync();
                 var error = process.StandardError.ReadToEndAsync();
                 var inputThread = StartStandardInputWriter(process, script);

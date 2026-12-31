@@ -210,7 +210,8 @@ magic·version·토큰을 모두 확인한 뒤 연결을 인정하며 3초 ping�
 
 실제 Windows 종료는 일반 종료와 다르다. `WM_QUERYENDSESSION`에서 새 프로세스
 실행을 먼저 봉쇄하고, 이미 열린 guardian socket으로만 기기별 cleanup 메시지를
-보낸다. 이 단계에서는 `adb.exe`를 새로 실행하거나 종료하지 않는다. Companion이
+보낸다. 메시지는 종료가 `WM_ENDSESSION`으로 확정된 뒤에 보내고, 이어서 앱 폴더 안의
+scrcpy·프록시·ADB를 종료한다. 이 단계에서는 `adb.exe`를 새로 실행하지 않는다. Companion이
 연결되지 않은 기기는 정리를 건너뛰므로 Windows 종료 중 ADB 네이티브 오류창을
 만들지 않는다. Alt+F8·트레이 종료는 기존 ADB 기반 overlay·stay-awake·reverse·
 소유 프로세스 정리를 그대로 수행한다.
@@ -350,14 +351,16 @@ DX Manager 자체 종료 명령은 기기와 통신할 시간이 보장되는 �
 `adb kill-server`를 실행한다. 그 다음 `ProcessRunner.BeginShutdown()`으로 새
 프로세스 실행을 영구 차단한다.
 
-`FormClosing`의 `WindowsShutDown` 또는 `TaskManagerClosing`은 제한 시간 종료 경로를
-사용한다. 먼저 런타임과 기기 감시의 신규 작업을 차단한 뒤, 최대 5초 동안 일반 종료와
-같은 기기별 overlay 제거·`절전모드 해제` 복원·화면 전원 복원을 시도한다. 정리가
-끝나거나 제한 시간을 넘으면 process shutdown gate를 닫아 늦은 ADB·보조 프로세스
-실행을 취소한다. 이후 프로세스 실행 파일의 절대 경로가 `AdbService.AdbPath`와 정확히
-같은 `adb.exe`만 종료한다. 이름만 같은 다른 경로의 ADB는 대상이 아니다.
+Windows 종료는 두 단계로 처리한다. `WM_QUERYENDSESSION`에서는 되돌릴 수 있는
+`ProcessLaunchGate`만 닫아 새 ADB·scrcpy 실행을 막고 종료에 동의한다. 다른 앱이 먼저
+질문을 받는 동안에도 `SM_SHUTTINGDOWN`이 켜져 있으면 실행을 막는다. `WM_ENDSESSION`이
+TRUE면 런타임을 닫고 guardian 메시지를 보낸 뒤, 실행 경로가 앱 폴더 안인 scrcpy →
+프록시 → ADB 순서로 최대 1초 동안 종료한다. FALSE면 관문을 다시 열고 계속 실행한다.
+이름만 같은 다른 경로의 ADB는 대상이 아니다. 새 보조 프로세스 실행 코드는
+`Process.Start` 대신 `ProcessLaunchGate.Start`를 사용한다. `TaskManagerClosing`은 최대
+5초의 제한 시간 종료 경로를 그대로 사용한다.
 
-일반 종료와 Windows 세션 종료 모두 `Application.Run()`이 반환된 뒤 최종 프로세스
+일반 종료에서는 `Application.Run()`이 반환된 뒤 최종 프로세스
 정리를 한 번 더 수행한다. 선택한 ADB, 번들 scrcpy 폴더의 ADB·scrcpy, ADB 전송
 프록시의 절대 실행 경로만 등록해 같은 경로에 남은 프로세스를 종료한다. 따라서 ADB
 서버처럼 원래 명령 프로세스에서 분리된 백그라운드 프로세스도 설치 폴더를 잠그지
@@ -365,7 +368,8 @@ DX Manager 자체 종료 명령은 기기와 통신할 시간이 보장되는 �
 않는다. 서비스가 보유한 PID/`Process` 정리가 주 경로이고 이 경로 비교는 종료 시의
 최종 안전망이다.
 
-프로그램 시작 시 `SEM_NOGPFAULTERRORBOX` 프로세스 오류 모드를 적용한다. 이 설정은
+프로그램 시작 시 `SEM_FAILCRITICALERRORS`와 `SEM_NOGPFAULTERRORBOX` 프로세스 오류
+모드를 적용한다. 앞의 값은 초기화에 실패한 자식의 0xc0000142 창을 막는다. 이 설정은
 자식 프로세스에도 상속되므로 Windows 7이 세션 종료 중 ADB를 강제로 정리하더라도
 네이티브 오류 대화상자가 반복해서 종료를 가로막지 않는다.
 

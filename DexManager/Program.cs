@@ -18,6 +18,7 @@ namespace DexManager
         private static void Main(string[] args)
         {
             NativeMethods.SuppressNativeCrashDialogs();
+            NativeMethods.RequestEarlyShutdownNotification();
 
             bool createdNew;
             _singleInstanceMutex = new Mutex(
@@ -49,6 +50,8 @@ namespace DexManager
                 logService.Info(
                     LocalizationService.Get("Log.Program.Starting"));
 
+                bundledProcessCleanup.TerminateLeftoversFromEarlierRun(
+                    AppDomain.CurrentDomain.BaseDirectory);
                 processRunner = new ProcessRunner(logService);
                 var pathService = new PathService(
                     settingsService,
@@ -154,7 +157,10 @@ namespace DexManager
                     physicalDeviceRegistry,
                     logService,
                     settings.Timing.DeviceMonitorIntervalMs,
-                    settings.Timing.DisconnectMonitorIntervalMs);
+                    settings.Timing.DisconnectMonitorIntervalMs,
+                    scrcpyLaunchCoordinator,
+                    () => runtimeSessions.HasActiveSession ||
+                        (mainForm != null && mainForm.IsHandoffOnPhone));
                 var hotkeyService = new HotkeyService(
                     logService,
                     settings);
@@ -217,6 +223,10 @@ namespace DexManager
                     pathService,
                     captureService,
                     IsAutoRun(args));
+                mainForm.WindowsShutdownCleanup = () =>
+                    bundledProcessCleanup.TerminateForWindowsShutdown(
+                        AppDomain.CurrentDomain.BaseDirectory,
+                        1000);
                 Application.Run(mainForm);
             }
             catch (Exception ex)
@@ -240,8 +250,8 @@ namespace DexManager
             finally
             {
                 // Explicit app exit performs the final package-owned process
-                // sweep. During Windows shutdown, do not race the OS by
-                // terminating ADB/scrcpy processes from this finally block.
+                // sweep. During Windows shutdown, WM_ENDSESSION has already
+                // ended the helpers; do not repeat it from this finally block.
                 var windowsShutdown = mainForm != null &&
                     mainForm.ShouldDeferProcessCleanupToWindows;
                 if (!windowsShutdown)

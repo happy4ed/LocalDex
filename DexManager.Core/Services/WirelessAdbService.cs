@@ -14,6 +14,8 @@ namespace DexManager.Services
         private readonly AppSettings _settings;
         private readonly LogService _logService;
         private readonly object _reconnectSync = new object();
+        private readonly ReconnectBackoff _reconnectBackoff =
+            new ReconnectBackoff();
         private DateTime _lastReconnectAttemptUtc = DateTime.MinValue;
         private long _transitionGeneration;
         private string _selectedSerial = string.Empty;
@@ -97,6 +99,9 @@ namespace DexManager.Services
             {
                 var connection = GetConnectionSnapshot();
                 _transitionGeneration++;
+                // Startup and saved settings start again without a delay.
+                _reconnectBackoff.ResetAll();
+                _lastReconnectAttemptUtc = DateTime.MinValue;
                 if (connection.Mode == AdbConnectionMode.Wireless)
                 {
                     SetSelectedSerial(connection.Endpoint);
@@ -192,8 +197,11 @@ namespace DexManager.Services
                 {
                     var endpoint = connection.Endpoint;
                     if (string.IsNullOrWhiteSpace(endpoint)) continue;
+                    if (!_reconnectBackoff.IsDue(endpoint, DateTime.UtcNow))
+                        continue;
                     if (IsConnected(endpoint))
                     {
+                        _reconnectBackoff.Reset(endpoint);
                         anyConnected = true;
                         continue;
                     }
@@ -206,6 +214,20 @@ namespace DexManager.Services
                     var connected = result.IsSuccess &&
                         IsConnected(endpoint);
                     anyConnected = anyConnected || connected;
+                    if (connected)
+                    {
+                        _reconnectBackoff.Reset(endpoint);
+                    }
+                    else
+                    {
+                        var delay = _reconnectBackoff.RecordFailure(
+                            endpoint,
+                            DateTime.UtcNow);
+                        _logService.Info(LocalizationService.Format(
+                            "Log.Wireless.ReconnectDelayed",
+                            endpoint,
+                            (int)delay.TotalSeconds));
+                    }
                     if (writeLog)
                     {
                         if (connected)
@@ -250,6 +272,7 @@ namespace DexManager.Services
                     identity,
                     endpoint));
 
+                _reconnectBackoff.Reset(endpoint);
                 _adbService.StartServer();
                 var wasConnected = IsConnected(endpoint);
                 var result = _adbService.Connect(endpoint, true);
@@ -451,6 +474,7 @@ namespace DexManager.Services
                     "Log.Wireless.ConnectAttempt",
                     endpoint));
 
+                _reconnectBackoff.Reset(endpoint);
                 _adbService.StartServer();
                 var wasConnected = IsConnected(endpoint);
                 var previousTarget = _selectedSerial;

@@ -27,6 +27,14 @@ namespace DexManager.Utils
         {
             get
             {
+                return IsPermanentlyShutDown || ProcessLaunchGate.IsClosed;
+            }
+        }
+
+        private bool IsPermanentlyShutDown
+        {
+            get
+            {
                 return Interlocked.CompareExchange(
                     ref _shutdownRequested,
                     0,
@@ -151,7 +159,7 @@ namespace DexManager.Utils
                 {
                     if (IsShutdownRequested)
                         return CreateCanceledResult(fileName, arguments);
-                    process.Start();
+                    ProcessLaunchGate.Start(process);
                     _activeProcesses.Add(process);
                 }
                 process.BeginOutputReadLine();
@@ -174,7 +182,9 @@ namespace DexManager.Utils
                     process.WaitForExit();
                 }
 
-                if (IsShutdownRequested)
+                // A command that ran to its end keeps its result while the
+                // shutdown may still be cancelled.
+                if (IsPermanentlyShutDown)
                     return CreateCanceledResult(fileName, arguments);
 
                 stopwatch.Stop();

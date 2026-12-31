@@ -15,7 +15,6 @@ namespace DexManager.Services
     public sealed class SingleWindowService : IDisposable
     {
         private const int WindowMonitorIntervalMs = 100;
-        private const int GracefulStopWaitMs = 500;
         private const int ForcedStopWaitMs = 1000;
         private static readonly Regex NewDisplayIdRegex = new Regex(
             @"New display:.*\(id=(\d+)\)",
@@ -28,6 +27,7 @@ namespace DexManager.Services
         private readonly FileTransferCoordinator _fileTransferCoordinator;
         private readonly LogService _logService;
         private readonly ScrcpyRuntimeInfo _runtimeInfo;
+        private readonly ScrcpyChildRegistry _children;
         private readonly DeviceRuntimeSessionRegistry _runtimeSessions;
         private readonly IPlatformService _platformService;
         private bool _unsupportedFlexDisplayLogged;
@@ -81,6 +81,11 @@ namespace DexManager.Services
                 throw new ArgumentNullException("logService");
             _runtimeSessions = runtimeSessions ??
                 throw new ArgumentNullException("runtimeSessions");
+            _children = new ScrcpyChildRegistry(
+                _scrcpyPath,
+                _adbService.AdbPath,
+                _fileTransferCoordinator.ProxyPath,
+                _logService);
             _platformService = platformService;
         }
 
@@ -430,7 +435,8 @@ namespace DexManager.Services
                             arguments));
                     }
 
-                    process.Start();
+                    ProcessLaunchGate.Start(process);
+                    _children.Track(process);
                     _fileTransferCoordinator.BindProcess(
                         transferSessionId,
                         process.Id);
@@ -525,6 +531,7 @@ namespace DexManager.Services
         {
             Process process;
             string serial;
+            bool hadWindow;
             lock (_syncRoot)
             {
                 if (!_processes.TryGetValue(slot, out process) ||
@@ -533,13 +540,13 @@ namespace DexManager.Services
                     return false;
                 }
                 _stoppingSlots.Add(slot);
-                _windowHandles.Remove(slot);
+                hadWindow = _windowHandles.Remove(slot);
                 _targetSerials.TryGetValue(slot, out serial);
             }
 
             try
             {
-                EnsureProcessStopped(process);
+                EnsureProcessStopped(process, hadWindow);
                 CompleteExplicitStop(slot, process);
                 _logService.Info(DeviceLogFormatter.ForSerial(
                     serial,
@@ -827,12 +834,17 @@ namespace DexManager.Services
             return "LocalDex - " + appName;
         }
 
-        private void EnsureProcessStopped(Process process)
+        private void EnsureProcessStopped(
+            Process process,
+            bool hadWindow)
         {
             if (!IsProcessRunning(process)) return;
+            _children.Capture(process);
             var closeRequested = process.CloseMainWindow();
-            if (closeRequested &&
-                process.WaitForExit(GracefulStopWaitMs))
+            if (ScrcpyStopPolicy.ShouldWaitForNaturalExit(
+                    closeRequested,
+                    hadWindow) &&
+                process.WaitForExit(ScrcpyStopPolicy.GracefulStopWaitMs))
             {
                 return;
             }
@@ -916,6 +928,7 @@ namespace DexManager.Services
                         "Log.SingleWindow.WindowReady",
                         slot,
                         process.Id));
+                    _children.Capture(process);
                     QueueWindowMonitor(process, slot, handle);
                     return;
                 }
@@ -931,6 +944,7 @@ namespace DexManager.Services
         private void AbortStart(Process process, int slot)
         {
             var ownsProcess = false;
+            var hadWindow = false;
             lock (_syncRoot)
             {
                 Process current;
@@ -938,6 +952,7 @@ namespace DexManager.Services
                     ReferenceEquals(current, process))
                 {
                     _stoppingSlots.Add(slot);
+                    hadWindow = _windowHandles.ContainsKey(slot);
                     ownsProcess = true;
                 }
             }
@@ -945,7 +960,7 @@ namespace DexManager.Services
             if (!ownsProcess) return;
             try
             {
-                EnsureProcessStopped(process);
+                EnsureProcessStopped(process, hadWindow);
                 CompleteExplicitStop(slot, process);
             }
             catch
@@ -1171,10 +1186,8 @@ namespace DexManager.Services
             if (process == null) return;
             try
             {
-                if (!IsProcessRunning(process)) process.WaitForExit();
-            }
-            catch (InvalidOperationException)
-            {
+                // Also waits a limited time for the last output lines.
+                _children.CleanUp(process);
             }
             finally
             {

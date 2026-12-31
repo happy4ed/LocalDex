@@ -269,6 +269,11 @@
   <data name="Log.Capture.PushSkippedNoTarget" xml:space="preserve"><value>Saved the capture locally, but did not copy it to a device because the source window's ADB target was unavailable.</value></data>
   <data name="Log.DeviceMonitor.Started" xml:space="preserve"><value>Started initial connection monitoring.</value></data>
   <data name="Log.DeviceMonitor.Stopped" xml:space="preserve"><value>Stopped initial connection monitoring.</value></data>
+  <data name="Log.DeviceMonitor.AdbRecovering" xml:space="preserve"><value>ADB did not answer {0} times in a row. Restarting the ADB server.</value></data>
+  <data name="Log.DeviceMonitor.AdbRecoveryDeferred" xml:space="preserve"><value>ADB is not answering. The ADB server is not restarted while a window, transfer or launch is active.</value></data>
+  <data name="Log.Wireless.ReconnectDelayed" xml:space="preserve"><value>Automatic wireless reconnect failed: {0}. Next attempt in {1} seconds or later.</value></data>
+  <data name="Log.Process.ScrcpyChildrenTerminated" xml:space="preserve"><value>Ended {0} helper process(es) left behind by scrcpy.</value></data>
+  <data name="Log.Process.StartupLeftoversTerminated" xml:space="preserve"><value>Ended {0} process(es) left over from an earlier run.</value></data>
   <data name="Log.DeviceMonitor.Failed" xml:space="preserve"><value>An error occurred during initial connection monitoring.</value></data>
   <data name="Log.DeviceMonitor.StateChanged" xml:space="preserve"><value>Initial connection-monitoring state changed: {0} -&gt; {1}{2}</value></data>
   <data name="Log.DeviceMonitor.DevicePinned" xml:space="preserve"><value>Selected the initial connection-monitoring device: {0} ({1})</value></data>

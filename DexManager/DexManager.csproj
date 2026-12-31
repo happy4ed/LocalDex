@@ -241,6 +241,9 @@
     <Compile Include="Services\UsbFileTransferModeService.cs" />
     <Compile Include="Services\VirtualDisplayService.cs" />
     <Compile Include="..\Shared\DexFreeformJournal.cs"><Link>Shared\DexFreeformJournal.cs</Link></Compile>
+    <Compile Include="..\Shared\ProcessLaunchGate.cs"><Link>Shared\ProcessLaunchGate.cs</Link></Compile>
+    <Compile Include="..\Shared\AdbRetryPolicies.cs"><Link>Shared\AdbRetryPolicies.cs</Link></Compile>
+    <Compile Include="..\Shared\ScrcpyChildProcesses.cs"><Link>Shared\ScrcpyChildProcesses.cs</Link></Compile>
     <Compile Include="..\Shared\InputHandoff.cs"><Link>Shared\InputHandoff.cs</Link></Compile>
     <Compile Include="Forms\InputHandoffLayoutPanel.cs" />
     <Compile Include="Services\InputHandoffService.cs" />

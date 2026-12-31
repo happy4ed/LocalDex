@@ -269,6 +269,11 @@
   <data name="Log.Capture.PushSkippedNoTarget" xml:space="preserve"><value>캡처를 로컬에 저장했지만 원본 창의 ADB 대상을 확인할 수 없어 기기로 복사하지 않았습니다.</value></data>
   <data name="Log.DeviceMonitor.Started" xml:space="preserve"><value>기본 연결 감시를 시작합니다.</value></data>
   <data name="Log.DeviceMonitor.Stopped" xml:space="preserve"><value>기본 연결 감시를 중지했습니다.</value></data>
+  <data name="Log.DeviceMonitor.AdbRecovering" xml:space="preserve"><value>ADB가 {0}번 연속 응답하지 않아 ADB 서버를 다시 시작합니다.</value></data>
+  <data name="Log.DeviceMonitor.AdbRecoveryDeferred" xml:space="preserve"><value>ADB가 응답하지 않습니다. 실행 중인 창, 파일 전송 또는 시작 작업이 있어 ADB 서버를 다시 시작하지 않습니다.</value></data>
+  <data name="Log.Wireless.ReconnectDelayed" xml:space="preserve"><value>무선 자동 재연결에 실패했습니다: {0}. 다음 시도는 {1}초 이후입니다.</value></data>
+  <data name="Log.Process.ScrcpyChildrenTerminated" xml:space="preserve"><value>scrcpy가 남긴 보조 프로세스 {0}개를 종료했습니다.</value></data>
+  <data name="Log.Process.StartupLeftoversTerminated" xml:space="preserve"><value>이전 실행에서 남은 프로세스 {0}개를 종료했습니다.</value></data>
   <data name="Log.DeviceMonitor.Failed" xml:space="preserve"><value>기본 연결 감시 중 오류가 발생했습니다.</value></data>
   <data name="Log.DeviceMonitor.StateChanged" xml:space="preserve"><value>기본 연결 감시 상태 변경: {0} -&gt; {1}{2}</value></data>
   <data name="Log.DeviceMonitor.DevicePinned" xml:space="preserve"><value>기본 연결 감시 기기를 선택했습니다: {0} ({1})</value></data>

@@ -64,6 +64,119 @@ namespace DexManager.Services
             }
         }
 
+        /// <summary>
+        /// Ends scrcpy, ADB and proxy processes left by an earlier run. Only
+        /// executables inside the application folder match, so tools at a
+        /// path chosen by the user are never touched. Call it only while
+        /// holding the single-instance lock and before ADB is used.
+        /// </summary>
+        public int TerminateLeftoversFromEarlierRun(string applicationFolder)
+        {
+            if (string.IsNullOrWhiteSpace(applicationFolder)) return 0;
+            var root = NormalizePathForComparison(applicationFolder).TrimEnd(
+                Path.DirectorySeparatorChar,
+                Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var terminated = 0;
+            // scrcpy first, so that it cannot start another helper.
+            foreach (var name in new[] { "scrcpy", "LocalDexAdbProxy", "adb" })
+            {
+                foreach (var process in Process.GetProcessesByName(name))
+                {
+                    using (process)
+                    {
+                        try
+                        {
+                            var path = GetProcessExecutablePath(process);
+                            if (string.IsNullOrWhiteSpace(path) ||
+                                !NormalizePathForComparison(path).StartsWith(
+                                    root,
+                                    StringComparison.OrdinalIgnoreCase))
+                            {
+                                continue;
+                            }
+                            process.Kill();
+                            process.WaitForExit(ExitWaitMs);
+                            terminated++;
+                        }
+                        catch
+                        {
+                            // It may have exited, or belong to another user.
+                        }
+                    }
+                }
+            }
+            if (terminated > 0)
+            {
+                _logService.Info(LocalizationService.Format(
+                    "Log.Process.StartupLeftoversTerminated",
+                    terminated));
+            }
+            return terminated;
+        }
+
+        /// <summary>
+        /// Ends scrcpy, proxy and ADB processes of this application folder
+        /// after Windows has confirmed the shutdown. It starts nothing, never
+        /// throws and stays inside the time limit.
+        /// </summary>
+        public int TerminateForWindowsShutdown(
+            string applicationFolder,
+            int timeLimitMs)
+        {
+            if (string.IsNullOrWhiteSpace(applicationFolder)) return 0;
+            var watch = Stopwatch.StartNew();
+            var ended = new List<Process>();
+            try
+            {
+                var root = NormalizePathForComparison(applicationFolder).TrimEnd(
+                    Path.DirectorySeparatorChar,
+                    Path.AltDirectorySeparatorChar) +
+                    Path.DirectorySeparatorChar;
+                // scrcpy first, so that it cannot start another helper.
+                foreach (var name in
+                    new[] { "scrcpy", "LocalDexAdbProxy", "adb" })
+                {
+                    foreach (var process in Process.GetProcessesByName(name))
+                    {
+                        var killed = false;
+                        try
+                        {
+                            var path = watch.ElapsedMilliseconds >= timeLimitMs
+                                ? null
+                                : GetProcessExecutablePath(process);
+                            if (!string.IsNullOrWhiteSpace(path) &&
+                                NormalizePathForComparison(path).StartsWith(
+                                    root,
+                                    StringComparison.OrdinalIgnoreCase))
+                            {
+                                process.Kill();
+                                killed = true;
+                            }
+                        }
+                        catch
+                        {
+                            // It may have exited, or belong to another user.
+                        }
+                        if (killed) ended.Add(process);
+                        else process.Dispose();
+                    }
+                }
+                foreach (var process in ended)
+                {
+                    var left = timeLimitMs - (int)watch.ElapsedMilliseconds;
+                    if (left <= 0) break;
+                    try { process.WaitForExit(left); }
+                    catch { }
+                }
+            }
+            catch
+            {
+                // Windows ends whatever is left. Never delay the shutdown.
+            }
+            foreach (var process in ended) process.Dispose();
+            return ended.Count;
+        }
+
         public int TerminateRemainingProcesses()
         {
             string[] paths;
