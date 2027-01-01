@@ -2,10 +2,10 @@
 
 ## Process cleanup and shutdown — 2.1.0-localdex.14 (2026-12-31)
 
-- Pending: several days of continuous use, wireless DeX, automatic ADB recovery on a real failure, and a real Windows shutdown. Shutdown was only simulated by sending the session-end messages to LocalDex.
+- Pending: several days of continuous use, wireless DeX, and automatic ADB recovery on a real failure. One real Windows 11 shutdown completed with no application error box in the event log; whether DeX was running then was not recorded. Shutdown with DeX running was otherwise only simulated.
 - A phone that returns to Wi-Fi may take up to five minutes to reconnect by itself. Connect it manually to skip the wait.
 - Other programs that start adb by themselves can still show the 0xc0000142 box at shutdown. LocalDex uses the same ADB server (port 5037), so ending it also disconnects them.
-- 며칠 연속 사용, 무선 DeX, 실제 장애에서의 ADB 자동 복구, 실제 Windows 종료는 확인이 필요합니다. 종료는 LocalDex에 세션 종료 메시지를 보내는 모의 시험만 했습니다.
+- 며칠 연속 사용, 무선 DeX, 실제 장애에서의 ADB 자동 복구는 확인이 필요합니다. 실제 Windows 11 종료 1회에서 이벤트 로그에 오류창 기록 없이 끝났습니다. 그때 DeX가 켜져 있었는지는 기록되지 않았습니다. DeX를 켠 상태의 종료는 모의 시험으로 확인했습니다.
 - Wi-Fi로 돌아온 폰이 자동으로 다시 연결되기까지 최대 5분이 걸릴 수 있습니다. 수동으로 연결하면 기다리지 않습니다.
 - 스스로 adb를 실행하는 다른 프로그램은 종료 때 여전히 0xc0000142 창을 띄울 수 있습니다. 같은 ADB 서버(5037 포트)를 쓰므로 LocalDex가 서버를 끝내면 그 프로그램의 연결도 끊깁니다.
 
