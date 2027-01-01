@@ -43,7 +43,7 @@ namespace DexManager.Tests
         }
 
         [Fact]
-        public void ClosedGate_KeepsTheResultOfACommandThatWasRunning()
+        public async Task ClosedGate_KeepsTheResultOfACommandThatWasRunning()
         {
             if (!OperatingSystem.IsWindows()) return;
             var runner = new ProcessRunner(new LogService());
@@ -52,9 +52,9 @@ namespace DexManager.Tests
                 runner.Run(ping, "-n 3 127.0.0.1", null, 15000, false));
             Thread.Sleep(500);
             ProcessLaunchGate.Close();
-            Assert.True(running.Wait(10000));
-            Assert.False(running.Result.Canceled);
-            Assert.True(running.Result.IsSuccess);
+            var result = await running.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(result.Canceled);
+            Assert.True(result.IsSuccess);
         }
 
         [Fact]

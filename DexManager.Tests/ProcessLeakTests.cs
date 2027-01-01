@@ -80,7 +80,7 @@ namespace DexManager.Tests
         }
 
         [Fact]
-        public void LaunchCoordinator_TryRunExclusiveDoesNotWait()
+        public async Task LaunchCoordinator_TryRunExclusiveDoesNotWait()
         {
             var coordinator = new ScrcpyLaunchCoordinator();
             var ran = false;
@@ -96,7 +96,7 @@ namespace DexManager.Tests
             Assert.True(entered.Wait(5000));
             Assert.False(coordinator.TryRunExclusive(() => ran = false));
             release.Set();
-            Assert.True(holder.Wait(5000));
+            await holder.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.True(ran);
         }
 
